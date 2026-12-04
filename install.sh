@@ -116,13 +116,11 @@ install_system_packages() {
     python3 \
     ripgrep \
     unzip \
-    zenity \
     zsh \
     util-linux \
     bubblewrap \
     systemd \
-    systemd-sysv \
-    xdg-utils
+    systemd-sysv
   )
 
   packages+=(zsh-autosuggestions zsh-syntax-highlighting)
@@ -450,11 +448,38 @@ set_default_shell_to_zsh() {
   sudo chsh -s "$zsh_path" "$USER"
 }
 
+write_git_excludes() {
+  mkdir -p "$HOME/.config/git"
+  cat > "$HOME/.config/git/ignore" <<'EOF'
+.DS_Store
+Thumbs.db
+ehthumbs.db
+Desktop.ini
+*~
+*.swp
+*.swo
+EOF
+}
+
 configure_git_and_ssh() {
-  log "Configuring Git identity"
+  log "Configuring Git identity and defaults"
   git config --global user.name "$GIT_NAME"
   git config --global user.email "$GIT_EMAIL"
   git config --global init.defaultBranch main
+
+  # fetch/pull drops remote-tracking branches deleted on the remote.
+  git config --global fetch.prune true
+  # The first push of a branch sets its upstream.
+  git config --global push.autoSetupRemote true
+  # Non-ASCII paths stay readable. Commits store LF; CRLF is normalized
+  # on commit and checkout does not convert line endings to CRLF.
+  git config --global core.quotePath false
+  git config --global core.autocrlf input
+  # Recently committed branches are listed first.
+  git config --global branch.sort '-committerdate'
+  # Git expands ~ when reading this. The quoted form keeps Bash from expanding it.
+  git config --global core.excludesFile '~/.config/git/ignore'
+  write_git_excludes
 
   log "Ensuring an ed25519 SSH key exists"
   mkdir -p "$HOME/.ssh"

@@ -1,140 +1,163 @@
 # WSL Dev Setup
 
-Windows 11 / WSL2 / Debian 13 development environment bootstrap, with zsh as
-the default shell. The installer supports Debian 13 on WSL 2 and enables
-systemd for Docker.
+Bootstrap a Debian 13 development environment on WSL 2. The installer requires
+Debian 13 and a kernel that reports WSL 2. It refuses to run as root. Run it
+as your normal user; it will ask for sudo when it needs root.
 
-The repository contains one installer. From a checkout, run it as your normal
-WSL user:
+From a checkout:
 
 ```bash
 ./install.sh
 ```
 
-Running `bash install.sh` is equivalent.
+`bash install.sh` does the same thing. If the script is started with `sudo`,
+it switches back to the user who invoked sudo before installing anything.
 
-## Shell Configuration
+From a fresh Debian, without cloning first:
 
-The installer configures Starship with the `pastel-powerline` preset and loads
-`zsh-autosuggestions` and `zsh-syntax-highlighting`. There is one prompt
-configuration, with no terminal-specific mode selection.
+```bash
+bash -c "$(curl -fsSL https://raw.githubusercontent.com/omvekk/wsl-dev-setup/main/install.sh)"
+```
 
-zoxide is not installed or initialized; use normal shell navigation (`cd`,
-`pushd`, `popd`).
+Set Git identity before the script starts. Without these variables the
+identity is `your-name` and `you@example.com`.
 
-The `.zshenv` runtime initialization supports `zsh -c`, as well as the
-existing Bash login/interactive initialization and inherited `BASH_ENV` path.
-An independently launched Bash without `BASH_ENV` should still use `bash -lc`.
-Agent shell options that disable startup files (such as `zsh -f`) can bypass
-this initialization. The script prepares development dependencies; it does not
-install Codex, Cursor, or OpenDesign themselves.
+```bash
+GIT_NAME="your-name" GIT_EMAIL="you@example.com" ./install.sh
+```
 
-## What It Installs
+`RUN_DOCKER_HELLO_WORLD=1` also runs `docker run hello-world` during
+installation. The Docker daemon and Compose plugin are checked either way.
 
-`install.sh` installs and configures:
+## What it installs
 
-- zsh
-- unzip
-- Bubblewrap
+Apt packages:
+
 - build-essential
+- bubblewrap
 - ca-certificates
 - curl
-- Git
+- git
 - jq
-- OpenSSH client
+- openssh-client
 - pkg-config
-- Python 3
+- python3
 - ripgrep
 - systemd
 - systemd-sysv
-- zenity (used by OpenDesign Web mode)
-- xdg-utils
+- unzip
 - util-linux
+- zsh
 - zsh-autosuggestions
 - zsh-syntax-highlighting
-- Starship prompt
-- fnm
-- Node.js LTS
-- npm bundled with Node.js
-- Corepack
-- Corepack-managed pnpm
-- Playwright CLI
-- Playwright-managed Chromium
-- Git global config
-- ed25519 SSH key
-- Docker Engine (required)
-- containerd (with Docker)
-- Docker Buildx plugin (with Docker)
-- Docker Compose plugin (with Docker)
-- Bubblewrap AppArmor profile when Debian enables the unprivileged user
-  namespace restriction
-- WSL-native `TMPDIR=/tmp` for Node.js and other Unix development tools
-- WSL-native `COREPACK_HOME=~/.cache/node/corepack` for Corepack and pnpm
-- Playwright-managed Chromium as the default via `PLAYWRIGHT_MCP_BROWSER`
 
-## Remote Installation
+Other tools:
 
-Run this inside Debian 13 on WSL 2:
+- Starship, installed to `~/.local/bin`, with the `pastel-powerline` preset
+  written to `~/.config/starship.toml`
+- fnm, Node.js LTS, and the npm that comes with that Node
+- Corepack from the official npm package, enabled for that Node, and a warmed
+  pnpm
+- Playwright CLI (`@playwright/cli`) and Playwright-managed Chromium, including
+  Chromium's Debian dependencies
+- Docker Engine, the Docker CLI, containerd, Buildx, and the Compose plugin
+  from Docker's Debian repository
+- an ed25519 SSH key at `~/.ssh/id_ed25519` when that file is absent
 
-```bash
-bash -c "$(curl -fsSL https://raw.githubusercontent.com/synrift/wsl-dev-setup/main/install.sh)"
-```
+When AppArmor is enabled and is restricting unprivileged user namespaces, the
+installer also installs `apparmor-profiles` and `apparmor-utils`, copies
+`bwrap-userns-restrict` into `/etc/apparmor.d`, and loads it. Otherwise that
+step is skipped.
 
-## Usage With Git Parameters
-
-Set `GIT_NAME` and `GIT_EMAIL` before `bash`:
-
-```bash
-GIT_NAME="your-name" GIT_EMAIL="you@example.com" bash -c "$(curl -fsSL https://raw.githubusercontent.com/synrift/wsl-dev-setup/main/install.sh)"
-```
-
-The script uses these values for:
+## Git
 
 ```bash
 git config --global user.name "$GIT_NAME"
 git config --global user.email "$GIT_EMAIL"
 git config --global init.defaultBranch main
+git config --global fetch.prune true
+git config --global push.autoSetupRemote true
+git config --global core.quotePath false
+git config --global core.autocrlf input
+git config --global branch.sort '-committerdate'
+git config --global core.excludesFile '~/.config/git/ignore'
 ```
 
-If you do not pass parameters, the script uses these placeholder defaults:
+`fetch.prune` removes remote-tracking branches that are gone on the remote.
+Local branches stay. `push.autoSetupRemote` sets the upstream on the first
+push of a new branch. `core.quotePath=false` leaves non-ASCII paths readable.
+`core.autocrlf=input` stores LF and converts CRLF on commit, without converting
+files to CRLF on checkout. `branch.sort=-committerdate` lists recently
+committed branches first.
+
+`~/.config/git/ignore` ignores `.DS_Store`, `Thumbs.db`, `ehthumbs.db`,
+`Desktop.ini`, `*~`, `*.swp`, and `*.swo`.
+
+The public key is printed at the end of the install so it can be added to
+GitHub. The private key has an empty passphrase.
+
+## Shell
+
+zsh becomes the login shell. `~/.zshenv` loads
+`~/.local/lib/wsl-dev/node-env.sh` for interactive and non-interactive zsh,
+including `zsh -c`, before `~/.zshrc`. `~/.bashrc` and `~/.profile` load the
+same helper. The helper also sets `BASH_ENV` to itself, so a Bash process
+started with that variable inherited initializes Node too. A Bash process
+started on its own, without `BASH_ENV`, needs `bash -lc`. `zsh -f` skips the
+user startup files.
+
+The lines added to `~/.zshenv` and `~/.zshrc` sit between
+`# >>> codex-wsl-dev-env >>>` and `# <<< codex-wsl-dev-env <<<`.
+`~/.zshrc` enables completion, Starship, these aliases, and the two zsh
+plugins:
 
 ```bash
-GIT_NAME="your-name"
-GIT_EMAIL="you@example.com"
+alias gs="git status"
+alias ga="git add"
+alias gaa="git add --all"
+alias gc="git commit"
+alias gcm="git commit -m"
+alias gp="git push"
+alias gl="git pull"
+alias gb="git branch"
+alias gco="git checkout"
+alias gcb="git checkout -b"
+alias gd="git diff"
+alias gds="git diff --staged"
+alias logg="git log --oneline --graph --decorate --all"
+alias ls="ls --color=auto"
+alias l="ls -lah --color=auto"
+alias la="ls -lAh --color=auto"
+alias ll="ls -lh --color=auto"
+alias lsa="ls -lah --color=auto"
 ```
 
-## Docker
+## Node and pnpm
 
-Docker Engine and the Compose plugin are always installed. The installer
-enables systemd in WSL and enables Docker to start with the distribution. After
-installation, shut WSL down and start Debian again so systemd can start Docker
-and the Docker group membership takes effect.
+The installer puts the Node LTS on fnm and selects it as the fnm default.
+Shell startup only selects a Node that is already installed. It looks for
+`.node-version` and `.nvmrc` recursively and does not read `engines.node`.
+zsh changes Node when you change directory. Bash selects Node when the shell
+starts; after `cd` in an existing Bash, run `fnm use`. A missing declared
+version stops that shell and does not download Node.
 
-The installer verifies the Docker daemon and Compose plugin. To also run
-Docker's `hello-world` smoke test:
+Startup exports:
 
 ```bash
-RUN_DOCKER_HELLO_WORLD=1 GIT_NAME="your-name" GIT_EMAIL="you@example.com" bash -c "$(curl -fsSL https://raw.githubusercontent.com/synrift/wsl-dev-setup/main/install.sh)"
+export TMPDIR=/tmp
+export COREPACK_HOME="$HOME/.cache/node/corepack"
+export COREPACK_ENABLE_DOWNLOAD_PROMPT=0
+export COREPACK_ENABLE_AUTO_PIN=0
+export COREPACK_DEFAULT_TO_LATEST=0
+export PLAYWRIGHT_MCP_BROWSER=chromium
 ```
 
-## pnpm With Corepack
+`TMPDIR` and `COREPACK_HOME` are also set at the start of the installer, before
+`~/.zshenv` exists. Windows-provided `TEMP`, `TMP`, and `LOCALAPPDATA` are left
+unchanged. `COREPACK_HOME` keeps Corepack and downloaded pnpm versions on the
+Linux filesystem.
 
-The installer prepares the initial Node LTS with the official Corepack npm
-package and `corepack enable`. Shell startup only initializes fnm and selects
-an **already installed** Node using recursive `.node-version` / `.nvmrc`
-lookup. It does not install Node, prepare Corepack, read signing-key caches,
-or repair package-manager links. `engines.node` does not select a Node version.
-
-zsh uses fnm's official directory-change hook, including in `zsh -c` commands.
-Bash selects Node at startup; after changing projects in an existing Bash,
-run `fnm use` explicitly. No custom `fnm`, `cd`, `pushd`, or `popd` wrappers,
-installation locks, compatibility maps, or periodic signing-key refreshes are
-installed. Corepack uses its own signature verification and cache management.
-The existing environment flags prevent automatic packageManager edits and
-latest-version lookups; project-pinned pnpm may still download on first use.
-
-Prepare a newly required Node before starting your agent. For example, for a
-project declaring Node 22 or 24, from its root:
+For a Node version the machine does not have yet, from the project root:
 
 ```bash
 fnm install
@@ -144,52 +167,19 @@ corepack enable
 pnpm install
 ```
 
-For older Node releases, select a Corepack version compatible with that Node
-instead of `corepack@latest`; the installer no longer maintains a legacy
-compatibility table. A Node installation normally needs Corepack setup once;
-different projects can still select different pnpm versions via `packageManager`.
+Use a Corepack release that supports that Node. Each Node needs this Corepack
+setup once. Projects still select their own pnpm through `packageManager`.
 
-A new shell selects its own project's Node (or the fnm default), including
-non-interactive `zsh -c` and Bash with inherited `BASH_ENV`. An independently
-launched Bash without `BASH_ENV` should use `bash -lc`. A missing declared Node
-stops startup before the task runs and must be installed explicitly; startup
-never downloads it. Use an already prepared directory to open a setup shell,
-or `zsh -f` to bypass user startup when repairing the environment.
-
-Manual `fnm use` and `fnm exec --using` use native behavior. There is no custom
-manual-version inheritance across fresh shells. On a directory change, fnm's
-native zsh hook reports errors but does not restore directories or guarantee
-that a chained command stops. Prepare project versions first; when changing
-to an unprepared project, use `cd project && fnm use && <command>` explicitly.
-A CLI environment snapshot or disabled startup files can also bypass fresh
-project selection; verify `node --version` when changing projects inside an agent.
-
-The script installs development dependencies, not Codex or Cursor. Their
-official standalone installers can be used independently of project npm globals.
-Orca and actual CLI behavior must still be checked on your Windows/WSL setup.
-
-Windows environment variables such as `LOCALAPPDATA` are inherited by WSL.
-Corepack may otherwise select a cache below `/mnt/c/Users/.../AppData/Local`,
-which can fail in non-interactive tools such as Codex Desktop. The installer
-exports the following value both during installation and from `~/.zshenv`:
-
-```bash
-export COREPACK_HOME="$HOME/.cache/node/corepack"
-```
-
-This keeps Corepack and its downloaded pnpm versions on WSL's Linux filesystem.
-
-For a new project, first create `package.json`, then let Corepack select and pin
-the current pnpm version:
+For a new project:
 
 ```bash
 npm init -y
 corepack use pnpm@latest
 ```
 
-`corepack use` writes an exact pnpm version to the `packageManager` field in
-`package.json` and runs the initial install. Commit `package.json` and
-`pnpm-lock.yaml`. After that, use pnpm normally:
+`corepack use` writes an exact pnpm version to `packageManager` and runs the
+initial install. Commit `package.json` and `pnpm-lock.yaml`. Later installs on
+another machine read `packageManager` and use that pnpm version.
 
 ```bash
 pnpm install
@@ -197,55 +187,42 @@ pnpm add <package>
 pnpm run dev
 ```
 
-When another machine or a fresh WSL installation runs `pnpm` in that project,
-Corepack reads `packageManager` and automatically uses the pinned pnpm version.
-
-To update pnpm within the current major version for a project:
-
-```bash
-corepack up
-```
-
-To intentionally move a project to the latest pnpm release, including a new
-major version:
-
-```bash
-corepack use pnpm@latest
-```
+`corepack up` moves the project within the current pnpm major version.
+`corepack use pnpm@latest` moves it to the latest release, including a new
+major version.
 
 ## Playwright
 
-The script installs the official Playwright coding-agent CLI globally with the
-fnm-managed npm, then installs Playwright-managed Chromium and Chromium's
-official Debian dependencies.
+The global CLI is installed with the fnm-managed npm. `playwright-cli` in
+`~/.local/bin` keeps the Node path captured at installation, so a later project
+Node does not change it. Chromium is installed with `playwright-cli
+install-browser chromium --with-deps`. Browser binaries normally live under
+`~/.cache/ms-playwright`. `PLAYWRIGHT_MCP_BROWSER=chromium` selects that
+browser.
 
-The global CLI is for AI and browser automation and keeps the concrete Node
-runtime captured at installation when projects or the fnm default select
-another Node. Chromium is preinstalled and set as
-the default through `PLAYWRIGHT_MCP_BROWSER=chromium`. Playwright installs Linux
-system dependencies as part of the Chromium step. Browser binaries normally
-live under `~/.cache/ms-playwright`.
+The installer launches this Chromium and checks a page title before it
+finishes. A project's own Playwright version can require a different browser
+build. Keep `@playwright/test` in the project rather than installing it
+globally.
 
-The installer actually launches the CLI's matching Chromium and checks a page.
-Project Playwright versions can require different browser revisions and their
-own downloads; the global preinstallation does not replace those browsers.
+## Docker
 
-Applications should keep `@playwright/test` project-local rather than installing
-it globally.
+The installer writes `systemd=true` under `[boot]` in `/etc/wsl.conf`. When
+systemd is already PID 1, Docker is enabled and started. Otherwise Docker is
+enabled for the next boot and started with `service`. The current user is
+added to the `docker` group when that group exists.
 
-## After Installation
+Group membership and systemd take effect after a full WSL restart.
 
-After the script finishes, exit Debian and run this in PowerShell:
+## After installation
+
+Exit Debian and run this in PowerShell:
 
 ```powershell
 wsl --shutdown
 ```
 
-Then start Debian again.
-
-This starts systemd and Docker and applies the Docker group membership.
-
-Inside Debian, run the following as your normal user, without `sudo`:
+Start Debian again, then run these as your normal user:
 
 ```bash
 ps -p 1 -o comm=
@@ -259,61 +236,10 @@ pnpm --version
 playwright-cli --version
 ```
 
-The first command should print `systemd`, Docker should report `active`, and
-all commands should succeed. Running `docker info` without `sudo` checks that
-the new Docker group membership has taken effect. Chromium's actual launch
-and page-load check runs during installation.
+`ps` should print `systemd`, Docker should be `active`, and the other commands
+should succeed. `docker info` without sudo confirms the group membership.
 
-## Notes
-
-- Run the script as your normal WSL user, not as root.
-- The script may ask for your sudo password.
-- WSL 2 version 0.67.6 or newer is required for systemd. The installer enables
-  systemd in `/etc/wsl.conf`; systemd starts after the recommended
-  `wsl --shutdown` and Debian restart.
-- On Debian 13, the script checks whether AppArmor is actively restricting
-  unprivileged user namespaces. Only when required, it installs
-  `apparmor-profiles` and `apparmor-utils`, copies the Bubblewrap profile into
-  `/etc/apparmor.d`, and loads it. If AppArmor or that restriction is disabled,
-  the step is skipped.
-- `~/.zshenv` initializes the project runtime for both interactive and
-  non-interactive zsh, rather than placing a fixed default Node on PATH.
-  Bash initialization is configured through `~/.bashrc`, `~/.profile`, and
-  inherited `BASH_ENV`. The Node helper initializes only once per Bash process,
-  including when a login shell reads multiple startup files; child Bash shells
-  select their own project independently. fnm uses recursive version-file lookup
-  and does not infer or upgrade Node from `engines.node`.
-- `TMPDIR` and `COREPACK_HOME` are also exported at the beginning of the
-  installer, so installation steps use WSL's Linux filesystem before
-  `~/.zshenv` is created. Windows-provided `TEMP`, `TMP`, and `LOCALAPPDATA`
-  remain unchanged for compatibility with Windows executables invoked from WSL.
-- The script updates `~/.zshrc` inside a managed block named `codex-wsl-dev-env`.
-- Re-running the script replaces only that managed block and keeps your other
-  `~/.zshrc` content.
-- The SSH public key is printed at the end so you can add it to GitHub.
-
-## Verification
-
-Installation errors report stage, line, command, and exit code. The installer
-checks the Starship version, tools in new shells (including `zsh -c`), the Docker daemon and Compose, and an actual
-Chromium launch and page load. These checks run automatically before
-the installer prints its completion message.
-
-## Repository Checks
-
-Run `bash -n install.sh`, `shellcheck install.sh`, and
-`python3 -m unittest discover -s tests -v` (requires Bash, zsh, and Python 3).
-The isolated tests exercise generated startup configuration, package selection
-and shell loading without installing system packages. For real runtime checks,
-provide a fnm binary, an fnm directory with prepared Node 22 and 24 installations,
-and an optional already warmed Corepack cache:
-
-```bash
-FNM_TEST_BIN=/path/to/fnm FNM_TEST_DIR=/path/to/fnm-data \
-  FNM_TEST_PNPM_CACHE=/path/to/corepack-cache \
-  PYTHONDONTWRITEBYTECODE=1 python3 -m unittest discover -s tests -v
-```
-
-These checks never download tools. Without the test variables, real runtime
-checks are skipped. They do not replace full installation or actual Orca/CLI
-checks on Debian 13 / WSL 2.
+During installation the script already checks Starship, those tools in new
+`zsh -c`, `zsh -lc`, `zsh -ic`, and `bash -c` shells, the Docker daemon and
+Compose plugin, and a Chromium page load. A failure prints the stage name,
+line, command, and exit code.
