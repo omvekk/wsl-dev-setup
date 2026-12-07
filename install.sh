@@ -126,6 +126,26 @@ install_system_packages() {
   sudo apt install -y "${packages[@]}"
 }
 
+install_github_cli() (
+  log "Installing GitHub CLI from its official APT repository"
+
+  local arch keyring key_download
+  arch="$(dpkg --print-architecture)"
+  keyring=/etc/apt/keyrings/githubcli-archive-keyring.gpg
+  key_download="$(mktemp)"
+  trap 'rm -f -- "$key_download"' EXIT
+
+  sudo install -m 0755 -d /etc/apt/keyrings /etc/apt/sources.list.d
+  curl -fsSL "https://cli.github.com/packages/githubcli-archive-keyring.gpg" -o "$key_download"
+  sudo install -m 0644 "$key_download" "$keyring"
+
+  printf 'deb [arch=%s signed-by=%s] https://cli.github.com/packages stable main\n' "$arch" "$keyring" |
+    sudo tee /etc/apt/sources.list.d/github-cli.list >/dev/null
+
+  sudo apt update -o APT::Update::Error-Mode=any
+  sudo apt install -y gh
+)
+
 configure_wsl_systemd() {
   log "Enabling systemd for WSL"
 
@@ -380,6 +400,8 @@ configure_bash() {
 }
 
 verify_installation() {
+  log "Verifying GitHub CLI"
+  gh --version
   log "Verifying Starship"
   "$HOME/.local/bin/starship" --version
   log "Verifying tools in new interactive and non-interactive shells"
@@ -519,7 +541,7 @@ main() {
   local step
 
   for step in ensure_supported_system ensure_sudo \
-    install_system_packages configure_wsl_systemd install_starship \
+    install_system_packages install_github_cli configure_wsl_systemd install_starship \
     install_fnm_and_node configure_zshenv configure_zshrc \
     configure_bash set_default_shell_to_zsh configure_git; do
     STAGE="$step"

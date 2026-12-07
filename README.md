@@ -52,6 +52,7 @@ Apt packages:
 
 Other tools:
 
+- GitHub CLI (`gh`) from the [official GitHub CLI APT repository](https://cli.github.com/packages)
 - Starship, installed to `~/.local/bin`, with the `pastel-powerline` preset
   written to `~/.config/starship.toml`
 - fnm, Node.js LTS, and the npm that comes with that Node
@@ -66,6 +67,18 @@ installer also installs `apparmor-profiles` and `apparmor-utils`, copies
 step is skipped.
 
 ## Git
+
+After installation, sign in as your normal WSL user:
+
+```bash
+gh auth login --hostname github.com --git-protocol https
+```
+
+To reuse your GitHub CLI credentials for Git over HTTPS, run:
+
+```bash
+gh auth setup-git
+```
 
 ```bash
 git config --global user.name "$GIT_NAME"
@@ -213,6 +226,8 @@ wsl --shutdown
 Start Debian again, then run these as your normal user:
 
 ```bash
+apt-cache policy gh
+gh --version
 ps -p 1 -o comm=
 systemctl is-active docker
 docker info
@@ -223,6 +238,7 @@ corepack --version
 pnpm --version
 ```
 
+The `gh` candidate should come from `https://cli.github.com/packages`.
 `ps` should print `systemd`, Docker should be `active`, and the other commands
 should succeed. `docker info` without sudo confirms the group membership.
 
