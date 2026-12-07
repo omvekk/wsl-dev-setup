@@ -102,9 +102,8 @@ ensure_sudo() {
 }
 
 install_system_packages() {
-  log "Updating apt packages and installing base tools"
+  log "Refreshing APT package lists and installing base tools"
   sudo apt update
-  sudo apt upgrade -y
   local -a packages=(
     build-essential \
     ca-certificates \
