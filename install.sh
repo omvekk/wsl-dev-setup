@@ -111,7 +111,6 @@ install_system_packages() {
     curl \
     git \
     jq \
-    openssh-client \
     pkg-config \
     python3 \
     ripgrep \
@@ -248,7 +247,6 @@ if [ -n "${BASH_VERSION:-}" ] && [ "${_wsl_node_initialized_pid:-}" = "$BASHPID"
 fi
 export TMPDIR=/tmp COREPACK_HOME="$HOME/.cache/node/corepack"
 export COREPACK_ENABLE_DOWNLOAD_PROMPT=0 COREPACK_ENABLE_AUTO_PIN=0 COREPACK_DEFAULT_TO_LATEST=0
-export PLAYWRIGHT_MCP_BROWSER=chromium
 export BASH_ENV="$HOME/.local/lib/wsl-dev/node-env.sh"
 export PATH="$HOME/.local/share/fnm:$HOME/.local/bin:$PATH"
 
@@ -287,31 +285,6 @@ install_fnm_and_node() {
   # Outside projects use Corepack's pinned built-in default, never pnpm@latest.
   COREPACK_DEFAULT_TO_LATEST=0 COREPACK_ENABLE_AUTO_PIN=0 \
     COREPACK_ENABLE_DOWNLOAD_PROMPT=0 pnpm --version
-}
-
-install_playwright() {
-  log "Installing Playwright CLI and Chromium"
-
-  # Use the active fnm-managed Node/npm as the normal WSL user so the global
-  # CLI and browser cache stay user-owned. Playwright may elevate only for
-  # official Chromium system dependencies.
-  npm install --global @playwright/cli@latest
-  playwright-cli install-browser chromium --with-deps
-  write_playwright_launcher
-}
-
-write_playwright_launcher() {
-  local node_path cli_path
-  node_path="$(node -p 'require("node:fs").realpathSync(process.execPath)')"
-  cli_path="$(realpath -e "$(npm root -g)/@playwright/cli/playwright-cli.js")" || \
-    die "The global Playwright CLI entry point could not be resolved."
-  [[ -x "$node_path" && -f "$cli_path" ]] || die "The global Playwright CLI runtime is incomplete."
-  cat > "$HOME/.local/bin/playwright-cli" <<'EOF'
-#!/usr/bin/env -S BASH_ENV= bash
-# Global automation CLI owns its bootstrap runtime; projects own their Playwright.
-EOF
-  printf 'exec %q %q "$@"\n' "$node_path" "$cli_path" >> "$HOME/.local/bin/playwright-cli"
-  chmod 755 "$HOME/.local/bin/playwright-cli"
 }
 
 configure_zshenv() {
@@ -411,28 +384,12 @@ verify_installation() {
   log "Verifying Starship"
   "$HOME/.local/bin/starship" --version
   log "Verifying tools in new interactive and non-interactive shells"
-  local check='set -e; command -v fnm node npm corepack pnpm playwright-cli; node --version; npm --version; corepack --version; pnpm --version; playwright-cli --version'
+  local check='set -e; command -v fnm node npm corepack pnpm; node --version; npm --version; corepack --version; pnpm --version'
   # Use a project-free directory, with no inherited multishell or manual choice.
   (cd /tmp; unset FNM_MULTISHELL_PATH WSL_FNM_EXPLICIT; zsh -c "$check"; zsh -lc "$check"; zsh -ic "$check"; BASH_ENV="$HOME/.local/lib/wsl-dev/node-env.sh" bash -c "$check")
   log "Verifying Docker daemon and Compose"
   sudo docker info >/dev/null
   docker compose version
-  log "Launching installed Chromium using the global CLI's own Playwright"
-  node - "$(npm root -g)/@playwright/cli" <<'EOF'
-const {createRequire} = require('node:module');
-const path = require('node:path');
-const cliRequire = createRequire(path.join(process.argv[2], 'package.json'));
-(async () => {
-  const {chromium} = cliRequire('playwright-core');
-  const browser = await chromium.launch({headless: true});
-  try {
-    const page = await browser.newPage();
-    await page.setContent('<title>WSL Chromium check</title>');
-    if (await page.title() !== 'WSL Chromium check') throw new Error('Chromium page check failed');
-    console.log('Chromium launch OK:', browser.version());
-  } finally { await browser.close(); }
-})().catch(error => { console.error(error); process.exitCode = 1; });
-EOF
 }
 
 set_default_shell_to_zsh() {
@@ -461,7 +418,7 @@ Desktop.ini
 EOF
 }
 
-configure_git_and_ssh() {
+configure_git() {
   log "Configuring Git identity and defaults"
   git config --global user.name "$GIT_NAME"
   git config --global user.email "$GIT_EMAIL"
@@ -480,16 +437,6 @@ configure_git_and_ssh() {
   # Git expands ~ when reading this. The quoted form keeps Bash from expanding it.
   git config --global core.excludesFile '~/.config/git/ignore'
   write_git_excludes
-
-  log "Ensuring an ed25519 SSH key exists"
-  mkdir -p "$HOME/.ssh"
-  chmod 700 "$HOME/.ssh"
-
-  if [[ -f "$HOME/.ssh/id_ed25519" ]]; then
-    log "SSH key already exists at ~/.ssh/id_ed25519"
-  else
-    ssh-keygen -t ed25519 -C "$GIT_EMAIL" -f "$HOME/.ssh/id_ed25519" -N ""
-  fi
 }
 
 install_docker() {
@@ -554,11 +501,10 @@ After restarting, run these inside Debian as your normal user (without sudo):
   systemctl is-active docker
   docker info
   docker compose version
-  command -v node npm corepack pnpm playwright-cli
+  command -v node npm corepack pnpm
   node --version
   corepack --version
   pnpm --version
-  playwright-cli --version
 Expect systemd as PID 1, Docker active, and all commands to succeed.
 
 In a project (or its subdirectories), use node/npm/pnpm normally.
@@ -566,16 +512,8 @@ The nearest .node-version selects Node; packageManager selects pnpm.
 For a new Node version, run fnm install / fnm use, then install compatible
 Corepack and run corepack enable. Shell startup never installs or repairs tools.
 fnm use / fnm exec use native fnm behavior; new shells select their own project.
-Project Playwright versions may require their own browser downloads.
 
 EOF
-
-  printf '\nYour SSH public key:\n'
-  if [[ -f "$HOME/.ssh/id_ed25519.pub" ]]; then
-    cat "$HOME/.ssh/id_ed25519.pub"
-  else
-    warn "No SSH public key found."
-  fi
 }
 
 main() {
@@ -583,8 +521,8 @@ main() {
 
   for step in ensure_supported_system ensure_sudo \
     install_system_packages configure_wsl_systemd install_starship \
-    install_fnm_and_node install_playwright configure_zshenv configure_zshrc \
-    configure_bash set_default_shell_to_zsh configure_git_and_ssh; do
+    install_fnm_and_node configure_zshenv configure_zshrc \
+    configure_bash set_default_shell_to_zsh configure_git; do
     STAGE="$step"
     "$step"
   done

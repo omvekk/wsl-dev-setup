@@ -39,7 +39,6 @@ Apt packages:
 - curl
 - git
 - jq
-- openssh-client
 - pkg-config
 - python3
 - ripgrep
@@ -58,11 +57,8 @@ Other tools:
 - fnm, Node.js LTS, and the npm that comes with that Node
 - Corepack from the official npm package, enabled for that Node, and a warmed
   pnpm
-- Playwright CLI (`@playwright/cli`) and Playwright-managed Chromium, including
-  Chromium's Debian dependencies
 - Docker Engine, the Docker CLI, containerd, Buildx, and the Compose plugin
   from Docker's Debian repository
-- an ed25519 SSH key at `~/.ssh/id_ed25519` when that file is absent
 
 When AppArmor is enabled and is restricting unprivileged user namespaces, the
 installer also installs `apparmor-profiles` and `apparmor-utils`, copies
@@ -92,9 +88,6 @@ committed branches first.
 
 `~/.config/git/ignore` ignores `.DS_Store`, `Thumbs.db`, `ehthumbs.db`,
 `Desktop.ini`, `*~`, `*.swp`, and `*.swo`.
-
-The public key is printed at the end of the install so it can be added to
-GitHub. The private key has an empty passphrase.
 
 ## Shell
 
@@ -149,7 +142,6 @@ export COREPACK_HOME="$HOME/.cache/node/corepack"
 export COREPACK_ENABLE_DOWNLOAD_PROMPT=0
 export COREPACK_ENABLE_AUTO_PIN=0
 export COREPACK_DEFAULT_TO_LATEST=0
-export PLAYWRIGHT_MCP_BROWSER=chromium
 ```
 
 `TMPDIR` and `COREPACK_HOME` are also set at the start of the installer, before
@@ -193,17 +185,13 @@ major version.
 
 ## Playwright
 
-The global CLI is installed with the fnm-managed npm. `playwright-cli` in
-`~/.local/bin` keeps the Node path captured at installation, so a later project
-Node does not change it. Chromium is installed with `playwright-cli
-install-browser chromium --with-deps`. Browser binaries normally live under
-`~/.cache/ms-playwright`. `PLAYWRIGHT_MCP_BROWSER=chromium` selects that
-browser.
+Install Playwright and the browser builds it requires from the project that
+uses them. For an existing project with `@playwright/test` and pnpm, install
+the project dependencies first, then run:
 
-The installer launches this Chromium and checks a page title before it
-finishes. A project's own Playwright version can require a different browser
-build. Keep `@playwright/test` in the project rather than installing it
-globally.
+```bash
+pnpm exec playwright install --with-deps chromium
+```
 
 ## Docker
 
@@ -229,17 +217,16 @@ ps -p 1 -o comm=
 systemctl is-active docker
 docker info
 docker compose version
-command -v node npm corepack pnpm playwright-cli
+command -v node npm corepack pnpm
 node --version
 corepack --version
 pnpm --version
-playwright-cli --version
 ```
 
 `ps` should print `systemd`, Docker should be `active`, and the other commands
 should succeed. `docker info` without sudo confirms the group membership.
 
 During installation the script already checks Starship, those tools in new
-`zsh -c`, `zsh -lc`, `zsh -ic`, and `bash -c` shells, the Docker daemon and
-Compose plugin, and a Chromium page load. A failure prints the stage name,
-line, command, and exit code.
+`zsh -c`, `zsh -lc`, `zsh -ic`, and `bash -c` shells, the Docker daemon,
+and the Compose plugin. A failure prints the stage name, line, command, and
+exit code.
